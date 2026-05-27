@@ -87,9 +87,13 @@ export function toOfferDto(o: OfferEntity) {
 export function toReviewDto(r: ReviewEntity) {
   return {
     id: r.id,
+    modelId: r.modelId,
+    authorId: r.authorId,
     rating: r.rating,
     comment: r.comment,
     authorname: r.authorName,
+    authorName: r.authorName,
     date: r.createdAt.toISOString().split('T')[0],
+    updatedAt: r.updatedAt?.toISOString(),
   };
 }

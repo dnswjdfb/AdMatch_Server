@@ -3,9 +3,12 @@ import {
   CreateDateColumn,
   Entity,
   PrimaryGeneratedColumn,
+  Unique,
+  UpdateDateColumn,
 } from 'typeorm';
 
 @Entity('reviews')
+@Unique('uq_reviews_model_author', ['modelId', 'authorId'])
 export class ReviewEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -27,4 +30,7 @@ export class ReviewEntity {
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
+
+  @UpdateDateColumn({ name: 'updated_at' })
+  updatedAt: Date;
 }

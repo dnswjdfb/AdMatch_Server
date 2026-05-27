@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -10,6 +11,7 @@ import { toReviewDto } from '../common/mappers';
 import { ModelProfileEntity } from '../profiles/entities/model-profile.entity';
 import { User } from '../user/entities/user.entity';
 import { CreateReviewDto } from './dto/create-review.dto';
+import { UpdateReviewDto } from './dto/update-review.dto';
 import { ReviewEntity } from './entities/review.entity';
 
 @Injectable()
@@ -25,16 +27,25 @@ export class ReviewsService {
 
   async create(authorId: string, authorRole: string, dto: CreateReviewDto) {
     if (authorRole !== 'ADVERTISER') {
-      throw new ForbiddenException('광고주만 리뷰를 작성할 수 있습니다.');
+      throw new ForbiddenException('Only advertisers can write reviews.');
     }
 
     const model = await this.users.findOne({
       where: { id: Number(dto.modelId), role: 'MODEL' },
     });
-    if (!model) throw new NotFoundException('모델을 찾을 수 없습니다.');
+    if (!model) throw new NotFoundException('Model not found.');
 
     const author = await this.users.findOne({ where: { id: Number(authorId) } });
-    if (!author) throw new NotFoundException();
+    if (!author) throw new NotFoundException('Author not found.');
+
+    const existing = await this.reviews.findOne({
+      where: { modelId: dto.modelId, authorId },
+    });
+    if (existing) {
+      throw new ConflictException(
+        'You already wrote a review for this model. Edit or delete the existing review.',
+      );
+    }
 
     const row = this.reviews.create({
       modelId: dto.modelId,
@@ -48,6 +59,36 @@ export class ReviewsService {
     await this.recalculateModelRating(dto.modelId);
 
     return toReviewDto(saved);
+  }
+
+  async update(authorId: string, reviewId: string, dto: UpdateReviewDto) {
+    const review = await this.reviews.findOne({ where: { id: reviewId } });
+    if (!review) throw new NotFoundException('Review not found.');
+    if (review.authorId !== authorId) {
+      throw new ForbiddenException('You can only edit your own review.');
+    }
+
+    review.rating = dto.rating;
+    review.comment = dto.comment;
+    const saved = await this.reviews.save(review);
+
+    await this.recalculateModelRating(saved.modelId);
+
+    return toReviewDto(saved);
+  }
+
+  async remove(authorId: string, reviewId: string) {
+    const review = await this.reviews.findOne({ where: { id: reviewId } });
+    if (!review) throw new NotFoundException('Review not found.');
+    if (review.authorId !== authorId) {
+      throw new ForbiddenException('You can only delete your own review.');
+    }
+
+    const modelId = review.modelId;
+    await this.reviews.remove(review);
+    await this.recalculateModelRating(modelId);
+
+    return { ok: true };
   }
 
   async listForModel(modelId: string) {
@@ -68,20 +109,20 @@ export class ReviewsService {
       .select('AVG(r.rating)', 'avg')
       .addSelect('COUNT(*)', 'cnt')
       .where('r.model_id = :modelId', { modelId })
-      .getRawOne<{ avg: string; cnt: string }>();
+      .getRawOne<{ avg: string | null; cnt: string }>();
 
-    const avg = parseFloat(stats?.avg ?? '0');
     const cnt = parseInt(stats?.cnt ?? '0', 10);
+    const avg = cnt === 0 ? 0 : parseFloat(stats?.avg ?? '0');
     if (!Number.isFinite(avg)) {
       throw new BadRequestException();
     }
 
-    let profile = await this.profiles.findOne({
+    const profile = await this.profiles.findOne({
       where: { userId: Number(modelId) },
     });
     if (!profile) return;
 
-    profile.rating = Math.round(avg * 10) / 10;
+    profile.rating = cnt === 0 ? 0 : Math.round(avg * 10) / 10;
     profile.reviewCount = cnt;
     await this.profiles.save(profile);
   }

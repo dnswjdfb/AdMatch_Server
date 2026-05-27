@@ -1,18 +1,21 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  NotFoundException,
   Param,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { CurrentAuthUser } from '../auth/current-user.decorator';
 import { InjectRepository } from '@nestjs/typeorm';
-import { NotFoundException } from '@nestjs/common';
 import { Repository } from 'typeorm';
+import { CurrentAuthUser } from '../auth/current-user.decorator';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { User } from '../user/entities/user.entity';
 import { CreateReviewDto } from './dto/create-review.dto';
+import { UpdateReviewDto } from './dto/update-review.dto';
 import { ReviewsService } from './reviews.service';
 
 @Controller('reviews')
@@ -48,5 +51,24 @@ export class ReviewsController {
   @Get('model/:modelId')
   listForModel(@Param('modelId') modelId: string) {
     return this.reviews.listForModel(modelId);
+  }
+
+  @Put(':reviewId')
+  @UseGuards(JwtAuthGuard)
+  update(
+    @CurrentAuthUser() u: { userId: string },
+    @Param('reviewId') reviewId: string,
+    @Body() dto: UpdateReviewDto,
+  ) {
+    return this.reviews.update(u.userId, reviewId, dto);
+  }
+
+  @Delete(':reviewId')
+  @UseGuards(JwtAuthGuard)
+  remove(
+    @CurrentAuthUser() u: { userId: string },
+    @Param('reviewId') reviewId: string,
+  ) {
+    return this.reviews.remove(u.userId, reviewId);
   }
 }
