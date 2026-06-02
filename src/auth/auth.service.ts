@@ -1,21 +1,23 @@
 import {
   ConflictException,
   Injectable,
+  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcrypt';
 import { InjectRepository } from '@nestjs/typeorm';
+import * as bcrypt from 'bcrypt';
 import { Repository } from 'typeorm';
 import { ChatMessageEntity } from '../chats/entities/chat-message.entity';
 import { ChatRoomEntity } from '../chats/entities/chat-room.entity';
-import { ModelProfileEntity } from '../profiles/entities/model-profile.entity';
 import { avatarUrl } from '../common/mappers';
+import { ModelProfileEntity } from '../profiles/entities/model-profile.entity';
 import { User } from '../user/entities/user.entity';
 import { RegisterDto } from './dto/register.dto';
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
   constructor(
     @InjectRepository(User)
     private readonly users: Repository<User>,
@@ -26,22 +28,30 @@ export class AuthService {
     @InjectRepository(ChatMessageEntity)
     private readonly messages: Repository<ChatMessageEntity>,
     private readonly jwt: JwtService,
+    private readonly config: ConfigService,
   ) {}
+
+  async onModuleInit() {
+    await this.ensureAdminAccount();
+  }
 
   async register(dto: RegisterDto) {
     const taken = await this.users.findOne({
       where: { username: dto.username.toLowerCase() },
     });
     if (taken) {
-      throw new ConflictException('이미 사용 중인 아이디입니다.');
+      throw new ConflictException('Username is already in use.');
     }
+
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const user = this.users.create({
       username: dto.username.toLowerCase(),
       passwordHash,
       role: dto.role,
+      status: 'ACTIVE',
     });
     await this.users.save(user);
+
     if (dto.role === 'MODEL') {
       await this.profiles.save(
         this.profiles.create({
@@ -49,17 +59,18 @@ export class AuthService {
           name: user.username,
           age: 24,
           height: 170,
-          category: ['패션'],
-          region: '서울',
-          price: '협의',
+          category: ['fashion'],
+          region: 'Seoul',
+          price: 'Negotiable',
           rating: 0,
           reviewCount: 0,
           images: [avatarUrl(user.username)],
-          style: '미니멀',
+          style: 'Minimal',
           description: '',
         }),
       );
     }
+
     const userId = String(user.id);
     await this.seedWelcomeRoom(userId);
     return this.buildTokenResponse(user);
@@ -70,12 +81,17 @@ export class AuthService {
       where: { username: username.toLowerCase() },
     });
     if (!user) {
-      throw new UnauthorizedException('아이디 또는 비밀번호가 올바르지 않습니다.');
+      throw new UnauthorizedException('Invalid username or password.');
     }
+
     const ok = await bcrypt.compare(password, user.passwordHash);
     if (!ok) {
-      throw new UnauthorizedException('아이디 또는 비밀번호가 올바르지 않습니다.');
+      throw new UnauthorizedException('Invalid username or password.');
     }
+    if (user.status !== 'ACTIVE') {
+      throw new UnauthorizedException('This account is suspended.');
+    }
+
     return this.buildTokenResponse(user);
   }
 
@@ -84,23 +100,53 @@ export class AuthService {
     if (!user) {
       throw new UnauthorizedException();
     }
+
     return {
       id: String(user.id),
       username: user.username,
       role: user.role,
+      status: user.status,
     };
   }
 
   private buildTokenResponse(user: User) {
-    const payload = { sub: user.id, username: user.username };
+    const payload = { sub: user.id, username: user.username, role: user.role };
     return {
       access_token: this.jwt.sign(payload),
       user: {
         id: String(user.id),
         username: user.username,
         role: user.role,
+        status: user.status,
       },
     };
+  }
+
+  private async ensureAdminAccount() {
+    const username = this.config.get<string>('ADMIN_USERNAME')?.toLowerCase();
+    const password = this.config.get<string>('ADMIN_PASSWORD');
+
+    if (!username || !password) {
+      return;
+    }
+
+    const existing = await this.users.findOne({ where: { username } });
+    if (existing) {
+      existing.role = 'ADMIN';
+      existing.status = 'ACTIVE';
+      await this.users.save(existing);
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    await this.users.save(
+      this.users.create({
+        username,
+        passwordHash,
+        role: 'ADMIN',
+        status: 'ACTIVE',
+      }),
+    );
   }
 
   private participantsKey(a: string, b: string): string {
@@ -113,6 +159,7 @@ export class AuthService {
       order: { id: 'ASC' },
     });
     if (!model) return;
+
     const otherId = String(model.id);
     const key = this.participantsKey(userId, otherId);
     const existing = await this.rooms.findOne({ where: { participantsKey: key } });
@@ -121,7 +168,7 @@ export class AuthService {
     const room = this.rooms.create({
       participantsKey: key,
       participantIds: [userId, otherId].sort((x, y) => x.localeCompare(y)),
-      lastMessage: '여름 캠페인 촬영을 진행하고 싶습니다.',
+      lastMessage: 'Welcome to AdMatch.',
       lastMessageAt: new Date(),
     });
     await this.rooms.save(room);
@@ -130,12 +177,12 @@ export class AuthService {
       {
         roomId: room.id,
         senderId: otherId,
-        text: '안녕하세요! 포트폴리오를 보고 연락 주셔서 감사합니다.',
+        text: 'Thanks for checking my portfolio.',
       },
       {
         roomId: room.id,
         senderId: otherId,
-        text: '여름 캠페인 촬영을 진행하고 싶습니다.',
+        text: 'Welcome to AdMatch.',
       },
     ];
     for (const row of seed) {

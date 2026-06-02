@@ -5,7 +5,8 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
-export type AppUserRole = 'ADVERTISER' | 'MODEL';
+export type AppUserRole = 'ADVERTISER' | 'MODEL' | 'ADMIN';
+export type AppUserStatus = 'ACTIVE' | 'SUSPENDED';
 
 @Entity('users')
 export class User {
@@ -20,6 +21,9 @@ export class User {
 
   @Column({ type: 'varchar', length: 20 })
   role: AppUserRole;
+
+  @Column({ type: 'varchar', length: 20, default: 'ACTIVE' })
+  status: AppUserStatus;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

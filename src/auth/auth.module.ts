@@ -7,6 +7,7 @@ import { ChatMessageEntity } from '../chats/entities/chat-message.entity';
 import { ChatRoomEntity } from '../chats/entities/chat-room.entity';
 import { ModelProfileEntity } from '../profiles/entities/model-profile.entity';
 import { User } from '../user/entities/user.entity';
+import { AdminGuard } from './admin.guard';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
@@ -31,7 +32,7 @@ import { JwtStrategy } from './jwt.strategy';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
-  exports: [AuthService, JwtModule, PassportModule, JwtStrategy],
+  providers: [AuthService, JwtStrategy, AdminGuard],
+  exports: [AuthService, JwtModule, PassportModule, JwtStrategy, AdminGuard],
 })
 export class AuthModule {}

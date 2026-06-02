@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { join } from 'path';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
 import { CampaignsModule } from './campaigns/campaigns.module';
 import { ChatsModule } from './chats/chats.module';
@@ -41,6 +42,7 @@ import { UserModule } from './user/user.module';
     }),
     DatabaseModule,
     AuthModule,
+    AdminModule,
     NotificationsModule,
     UserModule,
     ProfilesModule,
