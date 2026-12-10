@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -18,6 +19,8 @@ import { RegisterDto } from './dto/register.dto';
 
 @Injectable()
 export class AuthService implements OnModuleInit {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     @InjectRepository(User)
     private readonly users: Repository<User>,
@@ -132,9 +135,18 @@ export class AuthService implements OnModuleInit {
 
     const existing = await this.users.findOne({ where: { username } });
     if (existing) {
-      existing.role = 'ADMIN';
-      existing.status = 'ACTIVE';
-      await this.users.save(existing);
+      // 같은 아이디의 일반 계정을 관리자로 올리면, 그 아이디를 먼저 가입한
+      // 사람이 비밀번호 확인 없이 관리자가 된다. 이미 관리자인 계정만 유지한다.
+      if (existing.role !== 'ADMIN') {
+        this.logger.warn(
+          `ADMIN_USERNAME "${username}" is taken by a non-admin account; admin bootstrap skipped.`,
+        );
+        return;
+      }
+      if (existing.status !== 'ACTIVE') {
+        existing.status = 'ACTIVE';
+        await this.users.save(existing);
+      }
       return;
     }
 

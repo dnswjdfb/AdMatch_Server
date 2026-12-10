@@ -2,7 +2,9 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ModelProfileEntity } from '../profiles/entities/model-profile.entity';
+import { avatarUrl } from '../common/mappers';
 import { ReviewEntity } from '../reviews/entities/review.entity';
+import { ReviewsService } from '../reviews/reviews.service';
 import { User } from '../user/entities/user.entity';
 import { UpdateUserRoleDto } from './dto/update-user-role.dto';
 import { UpdateUserStatusDto } from './dto/update-user-status.dto';
@@ -16,6 +18,7 @@ export class AdminService {
     private readonly profiles: Repository<ModelProfileEntity>,
     @InjectRepository(ReviewEntity)
     private readonly reviews: Repository<ReviewEntity>,
+    private readonly reviewsService: ReviewsService,
   ) {}
 
   async dashboard() {
@@ -57,6 +60,26 @@ export class AdminService {
 
     user.role = dto.role;
     const saved = await this.users.save(user);
+
+    // 모델로 바꾸면 모델 목록·리뷰에 필요한 프로필이 있어야 한다
+    // (다른 역할로 바꿀 때 남는 프로필은 목록 쿼리가 role = 'MODEL'로 거르므로 그대로 둔다)
+    if (dto.role === 'MODEL') {
+      const profile = await this.profiles.findOne({ where: { userId: user.id } });
+      if (!profile) {
+        await this.profiles.save(
+          this.profiles.create({
+            userId: user.id,
+            name: user.username,
+            category: [],
+            rating: 0,
+            reviewCount: 0,
+            images: [avatarUrl(user.username)],
+            description: '',
+          }),
+        );
+      }
+    }
+
     return { user: this.toUser(saved) };
   }
 
@@ -88,7 +111,10 @@ export class AdminService {
       throw new NotFoundException('Review not found.');
     }
 
+    const modelId = review.modelId;
     await this.reviews.remove(review);
+    // 일반 삭제 경로와 같이 모델 평점·리뷰 수를 다시 계산
+    await this.reviewsService.recalculateModelRating(modelId);
     return { ok: true };
   }
 

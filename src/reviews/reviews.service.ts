@@ -103,7 +103,7 @@ export class ReviewsService {
     return this.listForModel(modelId);
   }
 
-  private async recalculateModelRating(modelId: string) {
+  async recalculateModelRating(modelId: string) {
     const stats = await this.reviews
       .createQueryBuilder('r')
       .select('AVG(r.rating)', 'avg')
