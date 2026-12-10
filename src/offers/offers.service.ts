@@ -37,9 +37,13 @@ export class OffersService {
     return rows.map(toOfferDto);
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, actorId: string) {
     const row = await this.offers.findOne({ where: { id } });
     if (!row) throw new NotFoundException('제안을 찾을 수 없습니다.');
+    // 제안 당사자(광고주·모델)만 조회할 수 있다.
+    if (row.advertiserId !== actorId && row.modelId !== actorId) {
+      throw new NotFoundException('제안을 찾을 수 없습니다.');
+    }
     return toOfferDto(row);
   }
 
@@ -87,6 +91,7 @@ export class OffersService {
       modelId,
       price: dto.price,
       status: 'PENDING',
+      createdBy: role === 'MODEL' ? 'MODEL' : 'ADVERTISER',
     });
     const saved = await this.offers.save(row);
 
@@ -120,26 +125,43 @@ export class OffersService {
       throw new ForbiddenException();
     }
 
+    // 허용되는 상태 전이: PENDING → ACCEPTED | REJECTED, ACCEPTED → COMPLETED
+    const allowed: Record<OfferStatus, OfferStatus[]> = {
+      PENDING: ['ACCEPTED', 'REJECTED'],
+      ACCEPTED: ['COMPLETED'],
+      REJECTED: [],
+      COMPLETED: [],
+    };
+    if (!allowed[row.status].includes(status)) {
+      throw new BadRequestException(
+        `'${row.status}' 상태에서 '${status}'(으)로 바꿀 수 없습니다.`,
+      );
+    }
+
+    // 수락/거절은 받은 쪽만 할 수 있다 (자기가 낸 지원을 스스로 수락하는 것 방지)
     if (status === 'ACCEPTED' || status === 'REJECTED') {
-      if (role !== 'MODEL') {
-        throw new ForbiddenException('모델만 수락/거절할 수 있습니다.');
+      const creatorRole = row.createdBy ?? 'ADVERTISER';
+      if (role === creatorRole) {
+        throw new ForbiddenException('받은 쪽만 수락/거절할 수 있습니다.');
       }
     }
 
     row.status = status;
     await this.offers.save(row);
 
+    const otherId = role === 'MODEL' ? row.advertiserId : row.modelId;
+    const actorLabel = role === 'MODEL' ? '모델' : '광고주';
     if (status === 'ACCEPTED') {
       await this.notifications.create(
-        row.advertiserId,
+        otherId,
         '제안 수락',
-        '모델이 제안을 수락했습니다. 채팅에서 일정을 조율해 보세요.',
+        `${actorLabel}이(가) 수락했습니다. 채팅에서 일정을 조율해 보세요.`,
       );
     } else if (status === 'REJECTED') {
       await this.notifications.create(
-        row.advertiserId,
+        otherId,
         '제안 거절',
-        '모델이 제안을 거절했습니다.',
+        `${actorLabel}이(가) 거절했습니다.`,
       );
     }
 

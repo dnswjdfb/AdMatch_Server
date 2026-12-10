@@ -54,7 +54,19 @@ export class ReviewsService {
       rating: dto.rating,
       comment: dto.comment,
     });
-    const saved = await this.reviews.save(row);
+    let saved: ReviewEntity;
+    try {
+      saved = await this.reviews.save(row);
+    } catch (e) {
+      // 위의 중복 확인과 저장 사이에 같은 요청이 먼저 들어온 경우 (동시 요청)
+      // PostgreSQL unique_violation = 23505
+      if ((e as { code?: string })?.code === '23505') {
+        throw new ConflictException(
+          'You already wrote a review for this model. Edit or delete the existing review.',
+        );
+      }
+      throw e;
+    }
 
     await this.recalculateModelRating(dto.modelId);
 

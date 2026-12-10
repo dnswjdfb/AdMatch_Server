@@ -35,8 +35,11 @@ export class OffersController {
 
   @Get(':id')
   @UseGuards(JwtAuthGuard)
-  findOne(@Param('id') id: string) {
-    return this.offersService.findOne(id);
+  findOne(
+    @CurrentAuthUser() u: { userId: string },
+    @Param('id') id: string,
+  ) {
+    return this.offersService.findOne(id, u.userId);
   }
 
   @Post()

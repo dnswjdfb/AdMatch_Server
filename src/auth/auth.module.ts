@@ -24,7 +24,8 @@ import { JwtStrategy } from './jwt.strategy';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (cfg: ConfigService) => ({
-        secret: cfg.get<string>('JWT_SECRET', 'admatch-dev-secret-change-me'),
+        // 기본값을 두면 .env 누락 시 누구나 아는 키로 토큰이 서명된다 → 없으면 시작 실패
+        secret: cfg.getOrThrow<string>('JWT_SECRET'),
         signOptions: { expiresIn: '7d' },
       }),
       inject: [ConfigService],
